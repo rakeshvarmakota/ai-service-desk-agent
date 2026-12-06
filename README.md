@@ -6,7 +6,7 @@ This is a portfolio project. The company and all data are fictional.
 
 ## What it does
 
-- **Grounded answers:** finds the most relevant help articles and answers only from them. If the answer isn't in the knowledge base, it says so and offers a ticket.
+- **Grounded answers:** finds the most relevant help articles and answers only from them. If the answer isn't in the knowledge base, it says so and offers a ticket. Each response separates the articles it *searched* from the ones it actually *cited*, so you can see what an answer is based on.
 - **Tool calling:** Claude decides when to call `create_ticket` or `get_ticket_status`, which read and write a SQLite database.
 - **Guardrails:** prompt-injection blocking, PII masking (emails, phones, SSNs, card numbers) before anything reaches the model, and validation of tool arguments.
 - **REST API:** a FastAPI service with per-session conversation memory and auto-generated docs.
@@ -25,7 +25,7 @@ Claude (system prompt + articles + tool definitions)
    |-- answers from the articles
    |-- or calls a tool -> tickets.py (SQLite) -> result goes back to Claude
    v
-Reply + source article
+Reply + cited source article(s)
 ```
 
 ## Quick start (Windows PowerShell)
@@ -54,11 +54,22 @@ uvicorn api:app --reload       # run the API, then open http://127.0.0.1:8000/do
 | `GET /tickets/{id}` | Read a ticket directly from the database. |
 | `GET /health` | Check that the server is running. |
 
+The response has `reply`, `sources` (articles the reply actually cites) and `searched` (articles retrieved for the question).
+
 Example:
 
 ```
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/chat -ContentType "application/json" -Body '{"message": "How do I reset my password?"}'
 ```
+
+## Run with Docker
+
+```
+docker build -t service-desk-agent .
+docker run --env-file .env -p 8000:8000 service-desk-agent
+```
+
+Then open http://127.0.0.1:8000/docs. The API key is passed in at run time and is never baked into the image.
 
 ## Evaluation
 
@@ -79,15 +90,16 @@ Runs 12 test conversations across four categories (knowledge base, tools, guardr
 ## Project structure
 
 ```
-ask.py          conversation loop, Claude call, tool-use loop
+ask.py          conversation loop, Claude call, tool-use loop, source citations
 kb.py           loads articles and finds the best matches
 tickets.py      SQLite ticket database
 guardrails.py   injection check, PII masking, tool-input validation
 api.py          FastAPI service
 eval.py         evaluation script
 knowledge_base/ help articles (Markdown)
+Dockerfile      container image for the API
 ```
 
 ## Next steps
 
-Embedding-based retrieval, authentication and rate limiting, persistent sessions, Docker packaging, and a larger evaluation set.
+Embedding-based retrieval, authentication and rate limiting, persistent sessions, and a larger evaluation set.

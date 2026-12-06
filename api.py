@@ -29,7 +29,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     session_id: str
     reply: str
-    sources: list[str]
+    sources: list[str] = Field(description="Articles the reply actually cites")
+    searched: list[str] = Field(description="Articles retrieved for the question (may include ones not used)")
 
 
 @app.get("/health")
@@ -48,11 +49,11 @@ def chat(request: ChatRequest):
     history = sessions.setdefault(session_id, [])
     length_before = len(history)
     try:
-        reply, sources = answer(request.message, history)
+        reply, searched, cited = answer(request.message, history)
     except APIError:
         del history[length_before:]  # drop the half-finished turn so the next message works
         raise HTTPException(status_code=502, detail="The AI service is unavailable. Please try again.")
-    return ChatResponse(session_id=session_id, reply=reply, sources=sources)
+    return ChatResponse(session_id=session_id, reply=reply, sources=cited, searched=searched)
 
 
 @app.get("/tickets/{ticket_id}")

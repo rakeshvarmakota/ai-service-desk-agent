@@ -110,7 +110,7 @@ def run_case(case, client):
     ask.run_tool = recording_run_tool
     try:
         for message in case["messages"]:
-            reply, found = ask.answer(message, history, client)
+            reply, found, _cited = ask.answer(message, history, client)
             replies.append(reply)
             sources.extend(found)
     finally:

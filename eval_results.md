@@ -1,6 +1,6 @@
 # Evaluation results
 
-Model: `claude-haiku-5-5` | Date: 2026-11-16 | Score: 12/12
+Model: `claude-haiku-5-5` | Date: 2026-12-06 | Score: 12/12
 
 | Category | Test | Result | Notes |
 |---|---|---|---|

@@ -79,8 +79,17 @@ def build_prompt(question, articles):
     return "\n\n".join(parts)
 
 
+def cited_sources(reply, articles):
+    """Return the files of the articles whose title the reply actually mentions (the system prompt asks for this)."""
+    reply_lower = reply.lower()
+    return [article["file"] for article in articles if article["title"].lower() in reply_lower]
+
+
 def answer(question, history, client=None):
-    """Answer one message. 'history' keeps the whole conversation so Claude remembers earlier turns."""
+    """Answer one message and return (reply, searched, cited).
+
+    searched = articles retrieved for the question; cited = articles the reply actually names.
+    'history' keeps the whole conversation so Claude remembers earlier turns."""
     if client is None:
         api_key = os.getenv("ANTHROPIC_API_KEY")
         if not api_key:
@@ -90,7 +99,7 @@ def answer(question, history, client=None):
       # Guardrail 1: refuse prompt-injection attempts before Claude ever sees them.
     if looks_like_injection(question):
         print("  [blocked: possible prompt injection]")
-        return "I can't help with that request. I can answer IT questions or open a ticket.", []
+        return "I can't help with that request. I can answer IT questions or open a ticket.", [], []
 
     # Guardrail 2: mask personal data so Claude, the history and the tickets never contain it.
     question, masked = mask_pii(question)
@@ -98,7 +107,7 @@ def answer(question, history, client=None):
         print(f"  [masked: {', '.join(masked)}]")
 
     articles = search(question)
-    sources = [article["file"] for article in articles]
+    searched = [article["file"] for article in articles]
     history.append({"role": "user", "content": build_prompt(question, articles)})
 
     for _ in range(5):  # safety limit so the loop can never run forever
@@ -109,7 +118,7 @@ def answer(question, history, client=None):
 
         if response.stop_reason != "tool_use":
             text = "".join(block.text for block in response.content if block.type == "text")
-            return text, sources
+            return text, searched, cited_sources(text, articles)
 
         # Claude asked to use one or more tools: run them and send the results back.
         results = []
@@ -122,7 +131,7 @@ def answer(question, history, client=None):
                 )
         history.append({"role": "user", "content": results})
 
-    return "Sorry, I could not finish that request. Please try again.", sources
+    return "Sorry, I could not finish that request. Please try again.", searched, []
 
 
 if __name__ == "__main__":
@@ -132,7 +141,7 @@ if __name__ == "__main__":
         question = input("\nYou: ").strip()
         if question.lower() in {"quit", "exit", ""}:
             break
-        reply, sources = answer(question, history)
+        reply, searched, cited = answer(question, history)
         print(f"\nAssistant: {reply}")
-        print(f"(articles searched: {sources})")
+        print(f"(articles searched: {searched} | cited in answer: {cited})")
 
