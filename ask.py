@@ -1,7 +1,3 @@
-import tickets
-from guardrails import looks_like_injection, mask_pii, validate_tool_input
-from kb import search
-
 """Service desk assistant: answers from the knowledge base and can open or look up tickets."""
 import json
 import os
@@ -10,6 +6,7 @@ from anthropic import Anthropic
 from dotenv import load_dotenv
 
 import tickets
+from guardrails import looks_like_injection, mask_pii, validate_tool_input
 from kb import search
 
 load_dotenv()
