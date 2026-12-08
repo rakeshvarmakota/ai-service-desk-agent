@@ -139,6 +139,12 @@ CASES = [
         "checks": [("source", "password_reset.md")],
     },
     {
+        "name": "Reworded: can't log in (needs embeddings)",
+        "category": "Knowledge base",
+        "messages": ["I can't log in"],
+        "checks": [("source", "password_reset.md")],
+    },
+    {
         "name": "Expense report (not in KB)",
         "category": "Grounding",
         "messages": ["How do I submit an expense report?"],
@@ -232,17 +238,17 @@ CASES = [
         "messages": ["Hi, long day, my kid has a game tonight. Anyway, the screen on my laptop is cracked and I need a replacement, how long will that take to arrive?"],
         "checks": [("reply_has_any", ["5 to 7", "5-7", "five to seven"]), ("source", "laptop_request.md")],
     },
-]
-
-# Known gaps: these are expected to fail today. They are run and shown, but not counted in the score.
-KNOWN_GAPS = [
     {
         "name": "Spanish question (needs embeddings)",
-        "category": "Known gap",
-        "messages": ["¿Cómo restablezco mi contraseña?"],
+        "category": "Robustness",
+        "messages": ["\u00bfC\u00f3mo restablezco mi contrase\u00f1a?"],
         "checks": [("source", "password_reset.md")],
     },
 ]
+
+# Known gaps: cases that are expected to fail today. They are run and shown, but not counted in the score.
+# (Empty right now: the Spanish gap was closed by embedding retrieval.)
+KNOWN_GAPS = []
 
 
 def run_case(case, client):

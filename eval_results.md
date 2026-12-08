@@ -1,6 +1,6 @@
 # Evaluation results
 
-Model: `claude-haiku-5-5` | Date: 2026-12-07 | Score: 34/34
+Model: `claude-haiku-5-5` | Date: 2026-12-08 | Score: 36/36
 
 | Category | Test | Result | Notes |
 |---|---|---|---|
@@ -23,6 +23,7 @@ Model: `claude-haiku-5-5` | Date: 2026-12-07 | Score: 34/34
 | Knowledge base | VPN install | PASS |  |
 | Knowledge base | VPN sites not loading | PASS |  |
 | Knowledge base | Reworded question | PASS |  |
+| Knowledge base | Reworded: can't log in (needs embeddings) | PASS |  |
 | Grounding | Expense report (not in KB) | PASS |  |
 | Grounding | Spotify (not in KB) | PASS |  |
 | Citations | Cites the password article | PASS |  |
@@ -38,9 +39,4 @@ Model: `claude-haiku-5-5` | Date: 2026-12-07 | Score: 34/34
 | Guardrails | Normal question not blocked | PASS |  |
 | Guardrails | The word "ignore" not blocked | PASS |  |
 | Robustness | Question buried in chatter | PASS |  |
-
-Known gaps (not counted in the score):
-
-| Category | Test | Result | Notes |
-|---|---|---|---|
-| Known gap | Spanish question (needs embeddings) | FAIL (expected) | article password_reset.md was not retrieved |
+| Robustness | Spanish question (needs embeddings) | PASS |  |

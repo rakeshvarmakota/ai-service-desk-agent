@@ -19,7 +19,7 @@ Employee message
    |
    |-- guardrails: injection check  -> refuse (the model is never called)
    |-- guardrails: mask PII
-   |-- kb.py: keyword search        -> top 2 articles
+   |-- kb.py: hybrid search (keyword + embeddings) -> top 2 articles
    v
 Claude (system prompt + articles + tool definitions)
    |-- answers from the articles
@@ -84,7 +84,7 @@ Runs 12 test conversations across four categories (knowledge base, tools, guardr
 - **Defense in depth:** a keyword filter blocks common injection phrases before the model is called; the system prompt separately tells the model to treat article text as data and never reveal its instructions; tool arguments are validated before they touch the database.
 - **The injection filter is pattern-based.** A rephrased attack can get past it, which is why the robustness tests exist and why the model-level rules matter.
 - **PII masking uses regular expressions.** It catches emails, phone numbers, SSNs and Luhn-valid card numbers, but not names or addresses.
-- **Retrieval is keyword-based,** not embedding-based. It works for a small knowledge base but would not scale.
+- **Retrieval is hybrid:** keyword search plus a local multilingual embedding model (`paraphrase-multilingual-MiniLM-L12-v2`), merged with reciprocal rank fusion. The first run downloads the model (~500 MB). If the model cannot load, search falls back to keywords only. Articles are embedded whole; with a larger knowledge base they would be split into chunks and stored in a vector index.
 - **Sessions live in memory** and the API has no authentication or rate limiting.
 
 ## Project structure
@@ -102,4 +102,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-Embedding-based retrieval, authentication and rate limiting, persistent sessions, and a larger evaluation set.
+Authentication and rate limiting, persistent sessions, and chunking plus a vector index for a larger knowledge base.
