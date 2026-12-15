@@ -4,17 +4,20 @@ import uuid
 
 from anthropic import APIError
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import tickets
 from ask import answer
+from security import chat_limiter, load_api_keys, rate_limited, ticket_limiter
 
 load_dotenv()
 if not os.getenv("ANTHROPIC_API_KEY"):
     raise RuntimeError("ANTHROPIC_API_KEY is missing. Check your .env file.")
+if not load_api_keys():
+    raise RuntimeError("API_KEYS is missing. Add at least one key to your .env file (see .env.example).")
 
-app = FastAPI(title="Service Desk Assistant", version="0.1.0")
+app = FastAPI(title="Service Desk Assistant", version="0.2.0")
 
 # One conversation history per session. Kept in memory, so it resets when the server restarts.
 sessions = {}
@@ -40,8 +43,8 @@ def health():
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
-    """Send one employee message and get the assistant's reply."""
+def chat(request: ChatRequest, _client: str = Depends(rate_limited(chat_limiter))):
+    """Send one employee message and get the assistant's reply. Needs an X-API-Key header."""
     session_id = request.session_id or str(uuid.uuid4())
     if session_id not in sessions and len(sessions) >= MAX_SESSIONS:
         raise HTTPException(status_code=429, detail="Too many active sessions. Try again later.")
@@ -57,8 +60,8 @@ def chat(request: ChatRequest):
 
 
 @app.get("/tickets/{ticket_id}")
-def read_ticket(ticket_id: int):
-    """Look up a ticket directly, without going through the AI."""
+def read_ticket(ticket_id: int, _client: str = Depends(rate_limited(ticket_limiter))):
+    """Look up a ticket directly, without going through the AI. Needs an X-API-Key header."""
     ticket = tickets.get_ticket(ticket_id)
     if "error" in ticket:
         raise HTTPException(status_code=404, detail=ticket["error"])

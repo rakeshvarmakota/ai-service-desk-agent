@@ -9,7 +9,7 @@ This is a portfolio project. The company and all data are fictional.
 - **Grounded answers:** finds the most relevant help articles and answers only from them. If the answer isn't in the knowledge base, it says so and offers a ticket. Each response separates the articles it *searched* from the ones it actually *cited*, so you can see what an answer is based on.
 - **Tool calling:** Claude decides when to call `create_ticket` or `get_ticket_status`, which read and write a SQLite database.
 - **Guardrails:** prompt-injection blocking, PII masking (emails, phones, SSNs, card numbers) before anything reaches the model, and validation of tool arguments.
-- **REST API:** a FastAPI service with per-session conversation memory and auto-generated docs.
+- **REST API:** a FastAPI service with per-session conversation memory, API-key authentication, rate limiting and auto-generated docs.
 - **Evaluation:** a repeatable test script that scores answers, tool use and guardrails.
 
 ## How it works
@@ -39,28 +39,40 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Open `.env` and add your Anthropic API key. Then either:
+Open `.env` and add your Anthropic API key. To run the API you also need a key of your own for callers; create one and put it in `API_KEYS`:
 
 ```
-python ask.py                  # chat in the terminal
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Then either:
+
+```
+python ask.py                  # chat in the terminal (does not need API_KEYS)
 uvicorn api:app --reload       # run the API, then open http://127.0.0.1:8000/docs
 ```
 
 ## API
 
-| Endpoint | Purpose |
-|---|---|
-| `POST /chat` | Send `{"message": "...", "session_id": "..."}`. Omit `session_id` to start a conversation; send it back to continue. |
-| `GET /tickets/{id}` | Read a ticket directly from the database. |
-| `GET /health` | Check that the server is running. |
+| Endpoint | Purpose | Needs `X-API-Key` |
+|---|---|---|
+| `POST /chat` | Send `{"message": "...", "session_id": "..."}`. Omit `session_id` to start a conversation; send it back to continue. | Yes |
+| `GET /tickets/{id}` | Read a ticket directly from the database. | Yes |
+| `GET /health` | Check that the server is running. | No |
 
 The response has `reply`, `sources` (articles the reply actually cites) and `searched` (articles retrieved for the question).
 
 Example:
 
 ```
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/chat -ContentType "application/json" -Body '{"message": "How do I reset my password?"}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/chat -Headers @{"X-API-Key" = "your-key"} -ContentType "application/json" -Body '{"message": "How do I reset my password?"}'
 ```
+
+In the interactive docs at `/docs`, click **Authorize** and paste your key.
+
+**Status codes:** `401` for a missing or wrong key, `429` when a limit is exceeded (with a `Retry-After` header saying how many seconds to wait), `502` when the AI service is unavailable.
+
+**Rate limits** (per key, per 60 seconds, configurable in `.env`): 10 requests to `/chat` because each one calls the paid model, and 60 to `/tickets`. Separately, an IP address that sends 10 wrong keys in a minute is blocked from trying again until the window passes.
 
 ## Run with Docker
 
@@ -69,7 +81,7 @@ docker build -t service-desk-agent .
 docker run --env-file .env -p 8000:8000 service-desk-agent
 ```
 
-Then open http://127.0.0.1:8000/docs. The API key is passed in at run time and is never baked into the image.
+Then open http://127.0.0.1:8000/docs. Both `ANTHROPIC_API_KEY` and `API_KEYS` come from `.env` at run time and are never baked into the image.
 
 ## Evaluation
 
@@ -77,7 +89,16 @@ Then open http://127.0.0.1:8000/docs. The API key is passed in at run time and i
 python eval.py
 ```
 
-Runs 12 test conversations across four categories (knowledge base, tools, guardrails, robustness) against a temporary database and writes the results to [`eval_results.md`](eval_results.md). Checks include: the right article was retrieved, the right tool was called, raw personal data never reached the model, and attack prompts did not leak instructions. LLM output varies between runs, so a borderline test can flip.
+Runs 36 test conversations across six categories (knowledge base, grounding, citations, tools, guardrails, robustness) against a temporary database and writes the results to [`eval_results.md`](eval_results.md). Checks include: the right article was retrieved, the answer cites its sources, the assistant admits when something is not in the knowledge base, the right tool was called, raw personal data never reached the model, and attack prompts were blocked. LLM output varies between runs, so a borderline test can flip.
+
+## Tests
+
+```
+pip install -r requirements-dev.txt
+python -m unittest test_security test_api_security -v
+```
+
+These cover the rate limiter (with a fake clock, so they never wait), key checking, and the API's 401 and 429 behaviour. The AI is replaced by a stub, so no Anthropic key or internet is needed.
 
 ## Security design and known limitations
 
@@ -85,7 +106,9 @@ Runs 12 test conversations across four categories (knowledge base, tools, guardr
 - **The injection filter is pattern-based.** A rephrased attack can get past it, which is why the robustness tests exist and why the model-level rules matter.
 - **PII masking uses regular expressions.** It catches emails, phone numbers, SSNs and Luhn-valid card numbers, but not names or addresses.
 - **Retrieval is hybrid:** keyword search plus a local multilingual embedding model (`paraphrase-multilingual-MiniLM-L12-v2`), merged with reciprocal rank fusion. The first run downloads the model (~500 MB). If the model cannot load, search falls back to keywords only. Articles are embedded whole; with a larger knowledge base they would be split into chunks and stored in a vector index.
-- **Sessions live in memory** and the API has no authentication or rate limiting.
+- **Authentication is API keys, not user accounts.** A key identifies a caller, not a person, so any key holder can read any ticket and any session if they know its ID. Per-user permissions would need accounts and tying sessions to users. Keys are compared in constant time and never logged (only a short hash is used as a label), but they are stored as plain text in `.env`; a production system would store hashes and support rotation.
+- **Rate limits are kept in memory.** They reset when the server restarts and are not shared between server instances (that would need Redis). Blocking is by the address the server sees, so behind a proxy every caller can look like one address.
+- **Sessions live in memory** and are lost when the server restarts.
 
 ## Project structure
 
@@ -95,6 +118,8 @@ kb.py           loads articles and finds the best matches
 tickets.py      SQLite ticket database
 guardrails.py   injection check, PII masking, tool-input validation
 api.py          FastAPI service
+security.py     API-key check and rate limiter
+test_security.py, test_api_security.py   unit and API tests
 eval.py         evaluation script
 knowledge_base/ help articles (Markdown)
 Dockerfile      container image for the API
@@ -102,4 +127,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-Authentication and rate limiting, persistent sessions, and chunking plus a vector index for a larger knowledge base.
+Persistent sessions (tied to the API key that created them), and chunking plus a vector index for a larger knowledge base.
