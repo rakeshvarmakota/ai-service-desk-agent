@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 import tickets
 from ask import answer
 from security import chat_limiter, load_api_keys, rate_limited, ticket_limiter
+from sessions import SessionStore
 
 load_dotenv()
 if not os.getenv("ANTHROPIC_API_KEY"):
@@ -17,16 +18,16 @@ if not os.getenv("ANTHROPIC_API_KEY"):
 if not load_api_keys():
     raise RuntimeError("API_KEYS is missing. Add at least one key to your .env file (see .env.example).")
 
-app = FastAPI(title="Service Desk Assistant", version="0.2.0")
+app = FastAPI(title="Service Desk Assistant", version="0.3.0")
 
-# One conversation history per session. Kept in memory, so it resets when the server restarts.
-sessions = {}
-MAX_SESSIONS = 100
+# Conversations are saved in SQLite, so they survive a restart. Each one belongs to the API key
+# that started it. Set SESSIONS_DB to use a different file.
+store = SessionStore()
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
-    session_id: str | None = Field(default=None, description="Send this back to continue a conversation")
+    session_id: str | None = Field(default=None, description="Send this back to continue a conversation. Omit it to start a new one")
 
 
 class ChatResponse(BaseModel):
@@ -43,20 +44,34 @@ def health():
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest, _client: str = Depends(rate_limited(chat_limiter))):
+def chat(request: ChatRequest, client: str = Depends(rate_limited(chat_limiter))):
     """Send one employee message and get the assistant's reply. Needs an X-API-Key header."""
-    session_id = request.session_id or str(uuid.uuid4())
-    if session_id not in sessions and len(sessions) >= MAX_SESSIONS:
-        raise HTTPException(status_code=429, detail="Too many active sessions. Try again later.")
+    if request.session_id:
+        history = store.load(request.session_id, client)
+        if history is None:
+            # Missing, expired and "belongs to another key" all give the same answer on purpose.
+            raise HTTPException(status_code=404, detail="Session not found or expired. Omit session_id to start a new one.")
+        session_id = request.session_id
+    else:
+        if not store.can_start_new(client):
+            raise HTTPException(status_code=429, detail="Too many saved conversations for this key. Delete one or wait for them to expire.")
+        session_id = str(uuid.uuid4())
+        history = []
 
-    history = sessions.setdefault(session_id, [])
-    length_before = len(history)
     try:
         reply, searched, cited = answer(request.message, history)
     except APIError:
-        del history[length_before:]  # drop the half-finished turn so the next message works
+        # Nothing was saved, so the stored conversation is still the last good one.
         raise HTTPException(status_code=502, detail="The AI service is unavailable. Please try again.")
+    store.save(session_id, client, history)
     return ChatResponse(session_id=session_id, reply=reply, sources=cited, searched=searched)
+
+
+@app.delete("/sessions/{session_id}", status_code=204)
+def delete_session(session_id: str, client: str = Depends(rate_limited(chat_limiter))):
+    """Delete one of your own saved conversations. Needs an X-API-Key header."""
+    if not store.delete(session_id, client):
+        raise HTTPException(status_code=404, detail="Session not found or expired.")
 
 
 @app.get("/tickets/{ticket_id}")

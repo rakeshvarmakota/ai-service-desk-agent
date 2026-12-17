@@ -2,17 +2,21 @@
 internet is needed. Needs httpx:  pip install -r requirements-dev.txt
 Run with:  python -m unittest test_api_security -v"""
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 # Set the environment BEFORE importing the app, which checks for these at import time.
 os.environ["ANTHROPIC_API_KEY"] = "test-key-not-used"
-os.environ["API_KEYS"] = "good-key,other-key"
+KEYS = "good-key,other-key"
+os.environ.setdefault("API_KEYS", KEYS)  # only so the app can be imported; each test sets its own
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 import api  # noqa: E402
 import security  # noqa: E402
+from sessions import SessionStore  # noqa: E402
 
 GOOD = {"X-API-Key": "good-key"}
 BAD = {"X-API-Key": "wrong-key"}
@@ -22,6 +26,9 @@ STUB_REPLY = ("Use the self-service portal.", ["password_reset.md"], ["password_
 
 class ApiSecurityTests(unittest.TestCase):
     def setUp(self):
+        keys_patcher = patch.dict(os.environ, {"API_KEYS": KEYS})
+        keys_patcher.start()
+        self.addCleanup(keys_patcher.stop)
         self.client = TestClient(api.app)
         self.saved = {
             limiter: limiter.limit
@@ -32,6 +39,11 @@ class ApiSecurityTests(unittest.TestCase):
         patcher = patch.object(api, "answer", return_value=STUB_REPLY)
         patcher.start()
         self.addCleanup(patcher.stop)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store_patcher = patch.object(api, "store", SessionStore(Path(folder.name) / "sessions.db"))
+        store_patcher.start()
+        self.addCleanup(store_patcher.stop)
 
     def tearDown(self):
         for limiter, limit in self.saved.items():

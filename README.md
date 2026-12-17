@@ -9,7 +9,7 @@ This is a portfolio project. The company and all data are fictional.
 - **Grounded answers:** finds the most relevant help articles and answers only from them. If the answer isn't in the knowledge base, it says so and offers a ticket. Each response separates the articles it *searched* from the ones it actually *cited*, so you can see what an answer is based on.
 - **Tool calling:** Claude decides when to call `create_ticket` or `get_ticket_status`, which read and write a SQLite database.
 - **Guardrails:** prompt-injection blocking, PII masking (emails, phones, SSNs, card numbers) before anything reaches the model, and validation of tool arguments.
-- **REST API:** a FastAPI service with per-session conversation memory, API-key authentication, rate limiting and auto-generated docs.
+- **REST API:** a FastAPI service with saved conversations that survive restarts, API-key authentication, rate limiting and auto-generated docs.
 - **Evaluation:** a repeatable test script that scores answers, tool use and guardrails.
 
 ## How it works
@@ -56,7 +56,8 @@ uvicorn api:app --reload       # run the API, then open http://127.0.0.1:8000/do
 
 | Endpoint | Purpose | Needs `X-API-Key` |
 |---|---|---|
-| `POST /chat` | Send `{"message": "...", "session_id": "..."}`. Omit `session_id` to start a conversation; send it back to continue. | Yes |
+| `POST /chat` | Send `{"message": "...", "session_id": "..."}`. Omit `session_id` to start a conversation; send it back to continue. An unknown, expired or someone else's `session_id` returns 404. | Yes |
+| `DELETE /sessions/{id}` | Delete one of your own saved conversations. | Yes |
 | `GET /tickets/{id}` | Read a ticket directly from the database. | Yes |
 | `GET /health` | Check that the server is running. | No |
 
@@ -95,10 +96,10 @@ Runs 36 test conversations across six categories (knowledge base, grounding, cit
 
 ```
 pip install -r requirements-dev.txt
-python -m unittest test_security test_api_security -v
+python -m unittest test_security test_api_security test_sessions test_api_sessions -v
 ```
 
-These cover the rate limiter (with a fake clock, so they never wait), key checking, and the API's 401 and 429 behaviour. The AI is replaced by a stub, so no Anthropic key or internet is needed.
+These cover the rate limiter (with a fake clock, so they never wait), key checking, the API's 401 and 429 behaviour, and saved conversations (ownership, expiry, limits, restart). The AI is replaced by a stub, so no Anthropic key or internet is needed.
 
 ## Security design and known limitations
 
@@ -106,9 +107,9 @@ These cover the rate limiter (with a fake clock, so they never wait), key checki
 - **The injection filter is pattern-based.** A rephrased attack can get past it, which is why the robustness tests exist and why the model-level rules matter.
 - **PII masking uses regular expressions.** It catches emails, phone numbers, SSNs and Luhn-valid card numbers, but not names or addresses.
 - **Retrieval is hybrid:** keyword search plus a local multilingual embedding model (`paraphrase-multilingual-MiniLM-L12-v2`), merged with reciprocal rank fusion. The first run downloads the model (~500 MB). If the model cannot load, search falls back to keywords only. Articles are embedded whole; with a larger knowledge base they would be split into chunks and stored in a vector index.
-- **Authentication is API keys, not user accounts.** A key identifies a caller, not a person, so any key holder can read any ticket and any session if they know its ID. Per-user permissions would need accounts and tying sessions to users. Keys are compared in constant time and never logged (only a short hash is used as a label), but they are stored as plain text in `.env`; a production system would store hashes and support rotation.
+- **Authentication is API keys, not user accounts.** A key identifies a caller, not a person, so any key holder can read any ticket, and everyone who shares a key shares its conversations. Per-user permissions would need accounts. Keys are compared in constant time and never logged (only a short hash is used as a label), but they are stored as plain text in `.env`; a production system would store hashes and support rotation.
 - **Rate limits are kept in memory.** They reset when the server restarts and are not shared between server instances (that would need Redis). Blocking is by the address the server sees, so behind a proxy every caller can look like one address.
-- **Sessions live in memory** and are lost when the server restarts.
+- **Conversations are saved in SQLite (`sessions.db`)** and tied to the key that started them. Another key gets the same 404 whether a session is missing, expired or someone else's, so it cannot tell which. Sessions expire 24 hours after the last message, and each key can hold 20. Saved conversations contain the already-masked text, but they are stored unencrypted on disk, and two simultaneous requests on the same session can overwrite each other (last write wins). A production system would use a server database with row locking and encryption at rest.
 
 ## Project structure
 
@@ -119,7 +120,8 @@ tickets.py      SQLite ticket database
 guardrails.py   injection check, PII masking, tool-input validation
 api.py          FastAPI service
 security.py     API-key check and rate limiter
-test_security.py, test_api_security.py   unit and API tests
+sessions.py     saved conversations (SQLite, per-key ownership, expiry)
+test_*.py       unit and API tests
 eval.py         evaluation script
 knowledge_base/ help articles (Markdown)
 Dockerfile      container image for the API
@@ -127,4 +129,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-Persistent sessions (tied to the API key that created them), and chunking plus a vector index for a larger knowledge base.
+A GitHub Actions workflow that runs the tests on every push, then chunking plus a vector index for a larger knowledge base.
