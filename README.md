@@ -1,5 +1,7 @@
 # AI Service Desk Agent
 
+[![Tests](https://github.com/rakeshvarmakota/ai-service-desk-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/rakeshvarmakota/ai-service-desk-agent/actions/workflows/tests.yml)
+
 An IT help-desk assistant for a fictional company (Pinecrest Supply Co.), built with Python, the Anthropic Claude API and FastAPI. It answers employee questions from a knowledge base, opens and looks up support tickets through tool calling, and defends against prompt injection and personal-data leaks.
 
 This is a portfolio project. The company and all data are fictional.
@@ -99,7 +101,7 @@ pip install -r requirements-dev.txt
 python -m unittest test_security test_api_security test_sessions test_api_sessions -v
 ```
 
-These cover the rate limiter (with a fake clock, so they never wait), key checking, the API's 401 and 429 behaviour, and saved conversations (ownership, expiry, limits, restart). The AI is replaced by a stub, so no Anthropic key or internet is needed.
+These cover the rate limiter (with a fake clock, so they never wait), key checking, the API's 401 and 429 behaviour, and saved conversations (ownership, expiry, limits, restart). The AI is replaced by a stub, so no Anthropic key or internet is needed. The same tests run automatically on GitHub Actions for every push and pull request (`.github/workflows/tests.yml`). The evaluation script (`eval.py`) calls the real model, so it is run by hand and not in CI.
 
 ## Security design and known limitations
 
@@ -122,6 +124,8 @@ api.py          FastAPI service
 security.py     API-key check and rate limiter
 sessions.py     saved conversations (SQLite, per-key ownership, expiry)
 test_*.py       unit and API tests
+.github/workflows/tests.yml   runs the tests on every push
+requirements-ci.txt           the lighter package list the CI run installs
 eval.py         evaluation script
 knowledge_base/ help articles (Markdown)
 Dockerfile      container image for the API
@@ -129,4 +133,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-A GitHub Actions workflow that runs the tests on every push, then chunking plus a vector index for a larger knowledge base.
+Chunking plus a vector index for a larger knowledge base, and running the evaluation on a schedule with a spend cap.

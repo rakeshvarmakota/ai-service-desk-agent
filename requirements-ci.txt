@@ -1,0 +1,7 @@
+# What the automated tests need. The full list for running the app is requirements.txt.
+# sentence-transformers is left out on purpose: it is huge, and no test loads the model.
+anthropic
+python-dotenv
+fastapi
+uvicorn
+httpx

@@ -1,0 +1,33 @@
+name: Tests
+
+# Runs the unit and API tests on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only needs to read the code.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      # requirements-ci.txt leaves out sentence-transformers (a multi-gigabyte download).
+      # The tests never load the embedding model, so they don't need it.
+      - name: Install dependencies
+        run: pip install -r requirements-ci.txt
+
+      # The tests replace the AI with a stub, so no real Anthropic key or internet is needed.
+      - name: Run tests
+        run: python -m unittest discover -p "test_*.py" -v
