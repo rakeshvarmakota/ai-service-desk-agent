@@ -16,19 +16,43 @@ This is a portfolio project. The company and all data are fictional.
 
 ## How it works
 
+Every request passes through authentication and rate limiting, then the agent: guardrails first, then retrieval, then Claude, with a tool loop for tickets. The conversation is saved against the caller's key at the end.
+
+```mermaid
+flowchart TD
+    client([Client with X-API-Key]) --> auth
+
+    subgraph api[FastAPI service: api.py and security.py]
+        auth{Valid key and under rate limit?}
+        auth -- no --> reject[401 or 429]
+        auth -- yes --> load[(sessions.db: load this key's conversation)]
+    end
+
+    load --> inj{guardrails: prompt injection?}
+
+    subgraph agent[Agent: ask.py]
+        inj -- yes --> refuse[Refuse without calling the model]
+        inj -- no --> mask[Mask PII: emails, phones, SSNs, cards]
+        mask --> search[kb.py hybrid search: keyword plus embeddings, merged with reciprocal rank fusion]
+        search --> claude[Claude: system prompt plus top articles plus tool definitions]
+        claude --> tool{Tool call?}
+        tool -- yes --> validate[Validate tool input]
+        validate --> tickets[(tickets.db)]
+        tickets --> claude
+        tool -- no --> reply[Reply with cited articles]
+    end
+
+    reply --> save[(sessions.db: save conversation)]
+    save --> client
+    refuse --> save
 ```
-Employee message
-   |
-   |-- guardrails: injection check  -> refuse (the model is never called)
-   |-- guardrails: mask PII
-   |-- kb.py: hybrid search (keyword + embeddings) -> top 2 articles
-   v
-Claude (system prompt + articles + tool definitions)
-   |-- answers from the articles
-   |-- or calls a tool -> tickets.py (SQLite) -> result goes back to Claude
-   v
-Reply + cited source article(s)
-```
+
+**Why it is built this way**
+
+- **Guardrails run before the model.** An injection attempt never reaches Claude, and personal data is masked before it can reach the model, the saved conversation or a ticket.
+- **Claude requests tools; the code runs them.** Tool input is validated before it touches the database, so a bad or manipulated request cannot write bad data.
+- **Retrieval is hybrid.** Keyword search catches exact terms; embeddings catch reworded and non-English questions; reciprocal rank fusion merges the two lists.
+- **Nothing is saved when the AI call fails,** so a stored conversation is always the last good one.
 
 ## Quick start (Windows PowerShell)
 
