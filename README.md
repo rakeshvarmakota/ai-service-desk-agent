@@ -104,11 +104,17 @@ In the interactive docs at `/docs`, click **Authorize** and paste your key.
 ## Run with Docker
 
 ```
-docker build -t service-desk-agent .
-docker run --env-file .env -p 8000:8000 service-desk-agent
+docker build -t ai-service-desk .
+docker run --rm -p 8000:8000 --env-file .env ai-service-desk
 ```
 
-Then open http://127.0.0.1:8000/docs. Both `ANTHROPIC_API_KEY` and `API_KEYS` come from `.env` at run time and are never baked into the image.
+Then open http://127.0.0.1:8000/docs. Both `ANTHROPIC_API_KEY` and `API_KEYS` come from `.env` at run time and are never baked into the image (`.dockerignore` keeps `.env` out of it). Docker does not strip quotes in an env file, so write values without quotes.
+
+Tested on Docker Desktop for Windows: the container starts, `/health` responds, and authenticated chat and the 401 check work. Things to know:
+
+- **The first build is slow and large.** The image includes the embedding model's dependencies, so expect 10-20 minutes and several gigabytes the first time. Later builds reuse the cache.
+- **The first chat is slow.** The container downloads the embedding model (about 500 MB) on first use. Because of `--rm`, a new container downloads it again.
+- **Data does not persist.** Tickets and saved conversations live inside the container and are lost when it is removed. A production setup would mount a volume or use a server database.
 
 ## Evaluation
 
@@ -157,4 +163,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-Chunking plus a vector index for a larger knowledge base, and running the evaluation on a schedule with a spend cap.
+Chunking plus a vector index for a larger knowledge base, a mounted volume (or a server database) so tickets and conversations survive container restarts, and running the evaluation on a schedule with a spend cap.
