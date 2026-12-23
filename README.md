@@ -33,8 +33,8 @@ flowchart TD
     subgraph agent[Agent: ask.py]
         inj -- yes --> refuse[Refuse without calling the model]
         inj -- no --> mask[Mask PII: emails, phones, SSNs, cards]
-        mask --> search[kb.py hybrid search: keyword plus embeddings, merged with reciprocal rank fusion]
-        search --> claude[Claude: system prompt plus top articles plus tool definitions]
+        mask --> search[kb.py hybrid search over chunks: keyword plus vector index, merged with reciprocal rank fusion]
+        search --> claude[Claude: system prompt plus top 3 passages plus tool definitions]
         claude --> tool{Tool call?}
         tool -- yes --> validate[Validate tool input]
         validate --> tickets[(tickets.db)]
@@ -51,7 +51,7 @@ flowchart TD
 
 - **Guardrails run before the model.** An injection attempt never reaches Claude, and personal data is masked before it can reach the model, the saved conversation or a ticket.
 - **Claude requests tools; the code runs them.** Tool input is validated before it touches the database, so a bad or manipulated request cannot write bad data.
-- **Retrieval is hybrid.** Keyword search catches exact terms; embeddings catch reworded and non-English questions; reciprocal rank fusion merges the two lists.
+- **Retrieval is hybrid and works on passages, not whole articles.** Articles are split into chunks (one topic each). Keyword search catches exact terms; embeddings catch reworded and non-English questions; reciprocal rank fusion merges the two lists. Only the best 3 passages go to the model, which cuts tokens and keeps the answer on the right section.
 - **Nothing is saved when the AI call fails,** so a stored conversation is always the last good one.
 
 ## Quick start (Windows PowerShell)
@@ -122,23 +122,23 @@ Tested on Docker Desktop for Windows: the container starts, `/health` responds, 
 python eval.py
 ```
 
-Runs 36 test conversations across six categories (knowledge base, grounding, citations, tools, guardrails, robustness) against a temporary database and writes the results to [`eval_results.md`](eval_results.md). Checks include: the right article was retrieved, the answer cites its sources, the assistant admits when something is not in the knowledge base, the right tool was called, raw personal data never reached the model, and attack prompts were blocked. LLM output varies between runs, so a borderline test can flip.
+Runs 40 test conversations across six categories (knowledge base, grounding, citations, tools, guardrails, robustness) against a temporary database and writes the results to [`eval_results.md`](eval_results.md). Checks include: the right article was retrieved, the answer cites its sources, the assistant admits when something is not in the knowledge base, the right tool was called, raw personal data never reached the model, and attack prompts were blocked. LLM output varies between runs, so a borderline test can flip.
 
 ## Tests
 
 ```
 pip install -r requirements-dev.txt
-python -m unittest test_security test_api_security test_sessions test_api_sessions -v
+python -m unittest test_security test_api_security test_sessions test_api_sessions test_retrieval -v
 ```
 
-These cover the rate limiter (with a fake clock, so they never wait), key checking, the API's 401 and 429 behaviour, and saved conversations (ownership, expiry, limits, restart). The AI is replaced by a stub, so no Anthropic key or internet is needed. The same tests run automatically on GitHub Actions for every push and pull request (`.github/workflows/tests.yml`). The evaluation script (`eval.py`) calls the real model, so it is run by hand and not in CI.
+These cover the rate limiter (with a fake clock, so they never wait), key checking, the API's 401 and 429 behaviour, saved conversations (ownership, expiry, limits, restart), and retrieval (chunking, the vector index and its saved cache, hybrid search, prompt building). The AI is replaced by a stub, so no Anthropic key or internet is needed. The same tests run automatically on GitHub Actions for every push and pull request (`.github/workflows/tests.yml`). The evaluation script (`eval.py`) calls the real model, so it is run by hand and not in CI.
 
 ## Security design and known limitations
 
 - **Defense in depth:** a keyword filter blocks common injection phrases before the model is called; the system prompt separately tells the model to treat article text as data and never reveal its instructions; tool arguments are validated before they touch the database.
 - **The injection filter is pattern-based.** A rephrased attack can get past it, which is why the robustness tests exist and why the model-level rules matter.
 - **PII masking uses regular expressions.** It catches emails, phone numbers, SSNs and Luhn-valid card numbers, but not names or addresses.
-- **Retrieval is hybrid:** keyword search plus a local multilingual embedding model (`paraphrase-multilingual-MiniLM-L12-v2`), merged with reciprocal rank fusion. The first run downloads the model (~500 MB). If the model cannot load, search falls back to keywords only. Articles are embedded whole; with a larger knowledge base they would be split into chunks and stored in a vector index.
+- **Retrieval is hybrid:** keyword search plus a local multilingual embedding model (`paraphrase-multilingual-MiniLM-L12-v2`), merged with reciprocal rank fusion. The first run downloads the model (~500 MB). If the model cannot load, search falls back to keywords only. Articles are split at headings into chunks of at most 700 characters (long sections are cut between paragraphs with one paragraph of overlap), and each chunk is embedded together with its article title and section. The vectors are saved in `.index_cache/` and only recomputed when the knowledge base, the model or the chunk size changes. Search is an exact dot-product over all chunk vectors, which is instant for thousands of chunks; for millions you would swap in an approximate index (FAISS, pgvector). The similarity cut-off (`EMBED_MIN_SCORE`) and the keyword cut-off were tuned by hand on a small knowledge base and would need re-tuning on a real one.
 - **Authentication is API keys, not user accounts.** A key identifies a caller, not a person, so any key holder can read any ticket, and everyone who shares a key shares its conversations. Per-user permissions would need accounts. Keys are compared in constant time and never logged (only a short hash is used as a label), but they are stored as plain text in `.env`; a production system would store hashes and support rotation.
 - **Rate limits are kept in memory.** They reset when the server restarts and are not shared between server instances (that would need Redis). Blocking is by the address the server sees, so behind a proxy every caller can look like one address.
 - **Conversations are saved in SQLite (`sessions.db`)** and tied to the key that started them. Another key gets the same 404 whether a session is missing, expired or someone else's, so it cannot tell which. Sessions expire 24 hours after the last message, and each key can hold 20. Saved conversations contain the already-masked text, but they are stored unencrypted on disk, and two simultaneous requests on the same session can overwrite each other (last write wins). A production system would use a server database with row locking and encryption at rest.
@@ -147,7 +147,9 @@ These cover the rate limiter (with a fake clock, so they never wait), key checki
 
 ```
 ask.py          conversation loop, Claude call, tool-use loop, source citations
-kb.py           loads articles and finds the best matches
+kb.py           loads articles, hybrid search over chunks
+chunker.py      splits articles into passages at headings
+vector_index.py saved embeddings and nearest-neighbour search
 tickets.py      SQLite ticket database
 guardrails.py   injection check, PII masking, tool-input validation
 api.py          FastAPI service
@@ -163,4 +165,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-Chunking plus a vector index for a larger knowledge base, a mounted volume (or a server database) so tickets and conversations survive container restarts, and running the evaluation on a schedule with a spend cap.
+A mounted volume (or a server database) so tickets and conversations survive container restarts, and running the evaluation on a schedule with a spend cap.

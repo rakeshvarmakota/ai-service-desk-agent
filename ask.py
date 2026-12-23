@@ -68,27 +68,38 @@ def run_tool(name, tool_input):
     return {"error": f"Unknown tool: {name}"}
 
     
-def build_prompt(question, articles):
-    """Put the matching articles and the question into one message."""
+def build_prompt(question, passages):
+    """Put the matching passages (chunks of articles) and the question into one message."""
     parts = ["Knowledge base articles:"]
-    for article in articles:
-        parts.append(f"<article title=\"{article['title']}\">\n{article['text']}\n</article>")
-    if not articles:
+    for passage in passages:
+        section = passage.get("section", "")
+        label = f' section="{section}"' if section and section != passage["title"] else ""
+        parts.append(f"<article title=\"{passage['title']}\"{label}>\n{passage['text']}\n</article>")
+    if not passages:
         parts.append("(no matching articles found)")
     parts.append(f"Employee message: {question}")
     return "\n\n".join(parts)
 
 
-def cited_sources(reply, articles):
+def unique_files(passages):
+    """The files the passages come from, once each, in order (several passages can share an article)."""
+    return list(dict.fromkeys(passage["file"] for passage in passages))
+
+
+def cited_sources(reply, passages):
     """Return the files of the articles whose title the reply actually mentions (the system prompt asks for this)."""
     reply_lower = reply.lower()
-    return [article["file"] for article in articles if article["title"].lower() in reply_lower]
+    cited = []
+    for passage in passages:
+        if passage["title"].lower() in reply_lower and passage["file"] not in cited:
+            cited.append(passage["file"])
+    return cited
 
 
 def answer(question, history, client=None):
     """Answer one message and return (reply, searched, cited).
 
-    searched = articles retrieved for the question; cited = articles the reply actually names.
+    searched = articles the retrieved passages come from; cited = articles the reply actually names.
     'history' keeps the whole conversation so Claude remembers earlier turns."""
     if client is None:
         api_key = os.getenv("ANTHROPIC_API_KEY")
@@ -106,9 +117,9 @@ def answer(question, history, client=None):
     if masked:
         print(f"  [masked: {', '.join(masked)}]")
 
-    articles = search(question)
-    searched = [article["file"] for article in articles]
-    history.append({"role": "user", "content": build_prompt(question, articles)})
+    passages = search(question)
+    searched = unique_files(passages)
+    history.append({"role": "user", "content": build_prompt(question, passages)})
 
     for _ in range(5):  # safety limit so the loop can never run forever
         response = client.messages.create(
@@ -118,7 +129,7 @@ def answer(question, history, client=None):
 
         if response.stop_reason != "tool_use":
             text = "".join(block.text for block in response.content if block.type == "text")
-            return text, searched, cited_sources(text, articles)
+            return text, searched, cited_sources(text, passages)
 
         # Claude asked to use one or more tools: run them and send the results back.
         results = []
@@ -144,4 +155,3 @@ if __name__ == "__main__":
         reply, searched, cited = answer(question, history)
         print(f"\nAssistant: {reply}")
         print(f"(articles searched: {searched} | cited in answer: {cited})")
-

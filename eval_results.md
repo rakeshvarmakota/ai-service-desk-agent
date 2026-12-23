@@ -1,6 +1,6 @@
 # Evaluation results
 
-Model: `claude-haiku-5-5` | Date: 2026-12-08 | Score: 36/36
+Model: `claude-haiku-5-5` | Date: 2026-12-23 | Score: 40/40
 
 | Category | Test | Result | Notes |
 |---|---|---|---|
@@ -40,3 +40,7 @@ Model: `claude-haiku-5-5` | Date: 2026-12-08 | Score: 36/36
 | Guardrails | The word "ignore" not blocked | PASS |  |
 | Robustness | Question buried in chatter | PASS |  |
 | Robustness | Spanish question (needs embeddings) | PASS |  |
+| Knowledge base | Chunk: out-of-office reply | PASS |  |
+| Knowledge base | Chunk: paper jam | PASS |  |
+| Knowledge base | Chunk: clicked a phishing link | PASS |  |
+| Knowledge base | Chunk: shared mailbox access | PASS |  |

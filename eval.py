@@ -244,6 +244,31 @@ CASES = [
         "messages": ["\u00bfC\u00f3mo restablezco mi contrase\u00f1a?"],
         "checks": [("source", "password_reset.md")],
     },
+    # Passage-level retrieval: the answer sits in one section of a longer article.
+    {
+        "name": "Chunk: out-of-office reply",
+        "category": "Knowledge base",
+        "messages": ["How do I set an automatic reply while I'm on vacation?"],
+        "checks": [("reply_has_any", ["automatic replies", "out-of-office", "out of office"]), ("source", "email_and_calendar.md")],
+    },
+    {
+        "name": "Chunk: paper jam",
+        "category": "Knowledge base",
+        "messages": ["The printer has a paper jam. What should I do?"],
+        "checks": [("reply_has_any", ["side door", "pull the paper"]), ("source", "printers_and_scanners.md")],
+    },
+    {
+        "name": "Chunk: clicked a phishing link",
+        "category": "Knowledge base",
+        "messages": ["I clicked a link in a strange email and typed my password on the page."],
+        "checks": [("reply_has_any", ["service desk", "call"]), ("source", "phishing_and_suspicious_email.md")],
+    },
+    {
+        "name": "Chunk: shared mailbox access",
+        "category": "Knowledge base",
+        "messages": ["How do I get access to the Accounts Payable shared mailbox?"],
+        "checks": [("reply_has_any", ["ticket", "manager"]), ("source", "email_and_calendar.md")],
+    },
 ]
 
 # Known gaps: cases that are expected to fail today. They are run and shown, but not counted in the score.

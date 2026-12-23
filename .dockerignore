@@ -5,3 +5,4 @@ __pycache__
 tickets.db
 *.pyc
 sessions.db
+.index_cache
