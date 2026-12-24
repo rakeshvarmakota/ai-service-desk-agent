@@ -105,8 +105,10 @@ In the interactive docs at `/docs`, click **Authorize** and paste your key.
 
 ```
 docker build -t ai-service-desk .
-docker run --rm -p 8000:8000 --env-file .env ai-service-desk
+docker run --rm -p 8000:8000 --env-file .env -v service-desk-data:/data ai-service-desk
 ```
+
+The `-v service-desk-data:/data` part is a named volume. Tickets, saved conversations and the search index are stored in it, so they survive stopping and removing the container. Leave the option out for a throwaway run.
 
 Then open http://127.0.0.1:8000/docs. Both `ANTHROPIC_API_KEY` and `API_KEYS` come from `.env` at run time and are never baked into the image (`.dockerignore` keeps `.env` out of it). Docker does not strip quotes in an env file, so write values without quotes.
 
@@ -114,7 +116,7 @@ Tested on Docker Desktop for Windows: the container starts, `/health` responds, 
 
 - **The first build is slow and large.** The image includes the embedding model's dependencies, so expect 10-20 minutes and several gigabytes the first time. Later builds reuse the cache.
 - **The first chat is slow.** The container downloads the embedding model (about 500 MB) on first use. Because of `--rm`, a new container downloads it again.
-- **Data does not persist.** Tickets and saved conversations live inside the container and are lost when it is removed. A production setup would mount a volume or use a server database.
+- **Data persists only with the volume.** The image stores its data in `/data` (set by `TICKETS_DB`, `SESSIONS_DB` and `INDEX_CACHE_DIR`). Without `-v` it is lost when the container is removed. A volume is one machine's disk, so a real deployment with several servers would use a server database.
 
 ## Evaluation
 
@@ -128,7 +130,7 @@ Runs 40 test conversations across six categories (knowledge base, grounding, cit
 
 ```
 pip install -r requirements-dev.txt
-python -m unittest test_security test_api_security test_sessions test_api_sessions test_retrieval -v
+python -m unittest test_security test_api_security test_sessions test_api_sessions test_retrieval test_tickets -v
 ```
 
 These cover the rate limiter (with a fake clock, so they never wait), key checking, the API's 401 and 429 behaviour, saved conversations (ownership, expiry, limits, restart), and retrieval (chunking, the vector index and its saved cache, hybrid search, prompt building). The AI is replaced by a stub, so no Anthropic key or internet is needed. The same tests run automatically on GitHub Actions for every push and pull request (`.github/workflows/tests.yml`). The evaluation script (`eval.py`) calls the real model, so it is run by hand and not in CI.
@@ -165,4 +167,4 @@ Dockerfile      container image for the API
 
 ## Next steps
 
-A mounted volume (or a server database) so tickets and conversations survive container restarts, and running the evaluation on a schedule with a spend cap.
+A server database (with row locking and encryption at rest) instead of SQLite files, so more than one server can share the data, and running the evaluation on a schedule with a spend cap.

@@ -1,15 +1,18 @@
 """A tiny ticket database (SQLite) for the service desk assistant."""
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "tickets.db"
+# TICKETS_DB lets a container keep the file on a mounted volume.
+DB_PATH = Path(os.getenv("TICKETS_DB") or Path(__file__).parent / "tickets.db")
 
 CATEGORIES = ["Hardware request", "Account access", "VPN", "Other"]
 
 
 def connect():
     """Open the database and create the tickets table the first time."""
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     connection.execute(
